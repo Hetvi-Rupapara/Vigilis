@@ -1,0 +1,125 @@
+# Project Configuration
+project:
+  name: "LFW-CCTV Facial Recognition"
+  version: "1.0.0"
+  description: "Production-grade CCTV facial recognition system"
+
+# Dataset Paths
+data:
+  raw:
+    lfw: "data/raw/lfw"
+    cctv_videos: "data/raw/cctv_videos"
+  processed:
+    lfw_embeddings: "data/processed/lfw_embeddings"
+    extracted_faces: "data/processed/extracted_faces"
+    watchlist: "data/processed/watchlist"
+  models:
+    arcface: "data/models/arcface_model.pth"
+    yolo: "data/models/yolov8n-face.pt"
+
+# Model Configuration
+model:
+  arcface:
+    embedding_size: 512
+    backbone: "mobilefacenet" # or "resnet50", "resnet100"
+    pretrained: true
+
+  yolo:
+    model_name: "yolov8n-face.pt"
+    conf_threshold: 0.5
+    iou_threshold: 0.45
+    img_size: 640
+
+  faiss:
+    index_type: "IndexFlatL2" # or "IndexIVFFlat", "IndexHNSWFlat"
+    nlist: 100 # for IVF
+    nprobe: 10 # for IVF search
+    dimension: 512
+
+# Training Configuration
+training:
+  batch_size: 32
+  epochs: 50
+  learning_rate: 0.001
+  weight_decay: 0.0005
+  optimizer: "adam"
+  scheduler: "step"
+  step_size: 10
+  gamma: 0.1
+  num_workers: 4
+  device: "cuda" # or "cpu"
+  save_interval: 5
+
+# Video Processing
+video:
+  fps: 30
+  frame_skip: 1 # Process every Nth frame
+  resize_width: 1280
+  resize_height: 720
+  buffer_size: 100
+
+# Face Detection
+detection:
+  min_face_size: 40
+  max_face_size: 1000
+  padding: 0.2 # Padding around detected face
+
+# Face Matching
+matching:
+  similarity_threshold: 0.6 # Cosine similarity threshold
+  distance_threshold: 0.8 # Euclidean distance threshold (lower is more similar)
+  top_k: 5 # Return top K matches
+  use_cosine_similarity: true
+
+# Temporal Tracking
+tracking:
+  max_age: 30 # Maximum frames to keep track without detection
+  min_hits: 3 # Minimum detections before confirming track
+  iou_threshold: 0.3
+
+# Database Configuration
+database:
+  type: "sqlite" # or "postgresql"
+  sqlite:
+    path: "data/surveillance.db"
+  postgresql:
+    host: "localhost"
+    port: 5432
+    database: "surveillance"
+    username: "postgres"
+    password: "password"
+
+# API Configuration
+api:
+  host: "0.0.0.0"
+  port: 8000
+  reload: true
+  workers: 1
+  cors_origins:
+    - "http://localhost:3000"
+    - "http://localhost:8501"
+
+# WebSocket Configuration
+websocket:
+  max_connections: 10
+  heartbeat_interval: 30
+
+# Logging
+logging:
+  level: "INFO" # DEBUG, INFO, WARNING, ERROR
+  format: "{time:YYYY-MM-DD HH:mm:ss} | {level} | {message}"
+  file: "logs/app.log"
+  rotation: "100 MB"
+  retention: "30 days"
+
+# Performance
+performance:
+  max_concurrent_streams: 5
+  detection_queue_size: 100
+  embedding_batch_size: 16
+
+# Alerts
+alerts:
+  enabled: true
+  min_confidence: 0.7
+  cooldown_seconds: 30 # Prevent duplicate alerts
