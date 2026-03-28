@@ -28,10 +28,10 @@ class MobileFaceNet(nn.Module):
         self.bn2_pw = nn.BatchNorm2d(128)
         self.prelu2_pw = nn.PReLU(128)
         
-        # Bottleneck blocks
-        self.bottleneck1 = self._make_bottleneck(128, 128, 2)
-        self.bottleneck2 = self._make_bottleneck(128, 256, 4)
-        self.bottleneck3 = self._make_bottleneck(256, 512, 2)
+        # Bottleneck blocks (first_stride=2 each to reduce 56→28→14→7)
+        self.bottleneck1 = self._make_bottleneck(128, 128, 2, first_stride=2)
+        self.bottleneck2 = self._make_bottleneck(128, 256, 4, first_stride=2)
+        self.bottleneck3 = self._make_bottleneck(256, 512, 2, first_stride=2)
         
         # Output layers
         self.conv3 = nn.Conv2d(512, 512, kernel_size=1, stride=1, padding=0, bias=False)
@@ -44,10 +44,11 @@ class MobileFaceNet(nn.Module):
         self.fc = nn.Linear(512, embedding_size, bias=False)
         self.bn5 = nn.BatchNorm1d(embedding_size)
     
-    def _make_bottleneck(self, in_channels, out_channels, num_blocks):
+    def _make_bottleneck(self, in_channels, out_channels, num_blocks, first_stride=1):
         layers = []
         for i in range(num_blocks):
-            layers.append(Bottleneck(in_channels if i == 0 else out_channels, out_channels))
+            stride = first_stride if i == 0 else 1
+            layers.append(Bottleneck(in_channels if i == 0 else out_channels, out_channels, stride=stride))
         return nn.Sequential(*layers)
     
     def forward(self, x):

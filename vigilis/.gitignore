@@ -47,6 +47,10 @@ data/models/*.pt
 *.avi
 *.mov
 
+# Model weights (root-level)
+*.pt
+*.pth
+
 # Databases
 *.db
 *.sqlite

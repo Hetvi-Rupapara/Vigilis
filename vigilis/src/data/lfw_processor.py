@@ -15,7 +15,7 @@ class LFWProcessor:
         with open(config_path, 'r') as f:
             self.config = yaml.safe_load(f);
         self.lfw_path = Path(self.config['data']['raw']['lfw'])
-        self.output_path = Path(self.config['data']['processed']['lfw'])
+        self.output_path = Path(self.config['data']['processed']['lfw_embeddings'])
         self.output_path.mkdir(parents=True, exist_ok=True)
 
         self.transform = transforms.Compose([

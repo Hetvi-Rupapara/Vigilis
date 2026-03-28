@@ -1,6 +1,6 @@
 """
 Embedding Generator
-Generates face embeddings using trained ArcFace model.
+Generates face embeddings using pretrained InceptionResnetV1 (facenet-pytorch).
 """
 import torch
 import torch.nn.functional as F
@@ -12,45 +12,32 @@ from PIL import Image
 from torchvision import transforms
 from tqdm import tqdm
 
-from .arcface import create_arcface_model
+from facenet_pytorch import InceptionResnetV1
 
 
 class EmbeddingGenerator:
-    """Generate face embeddings using ArcFace model."""
-    
+    """Generate face embeddings using pretrained InceptionResnetV1 (VGGFace2)."""
+
     def __init__(self, config_path: str = "config.yaml", model_path: str = None):
         with open(config_path, 'r') as f:
             self.config = yaml.safe_load(f)
-        
-        self.embedding_size = self.config['model']['arcface']['embedding_size']
+
+        self.embedding_size = 512
         self.device = torch.device('cuda' if torch.cuda.is_available() else 'cpu')
-        
-        # Image transforms
+
+        # InceptionResnetV1 expects 160x160 RGB, normalised to [-1, 1]
         self.transform = transforms.Compose([
-            transforms.Resize((112, 112)),
+            transforms.Resize((160, 160)),
             transforms.ToTensor(),
             transforms.Normalize(mean=[0.5, 0.5, 0.5], std=[0.5, 0.5, 0.5])
         ])
-        
-        # Load model
-        self.model = self._load_model(model_path)
-    
-    def _load_model(self, model_path: str = None):
-        """Load trained ArcFace model."""
-        if model_path is None:
-            model_path = self.config['data']['models']['arcface']
-        
-        # Create model
-        model = create_arcface_model(
-            embedding_size=self.embedding_size,
-            pretrained=True,
-            weights_path=model_path
-        )
-        
-        model = model.to(self.device)
-        model.eval()
-        
-        print(f"Model loaded on {self.device}")
+
+        self.model = self._load_model()
+
+    def _load_model(self):
+        """Load pretrained InceptionResnetV1 (VGGFace2)."""
+        model = InceptionResnetV1(pretrained='vggface2').eval().to(self.device)
+        print(f"Pretrained InceptionResnetV1 (VGGFace2) loaded on {self.device}")
         return model
     
     def preprocess_image(self, image: Union[np.ndarray, Image.Image]) -> torch.Tensor:
@@ -97,7 +84,7 @@ class EmbeddingGenerator:
             image_tensor = image_tensor.to(self.device)
             
             # Generate embedding
-            embedding = self.model.extract_features(image_tensor)
+            embedding = self.model(image_tensor)
             
             # Convert to numpy
             embedding = embedding.cpu().numpy().flatten()
@@ -140,7 +127,7 @@ class EmbeddingGenerator:
             
             # Generate embeddings
             with torch.no_grad():
-                batch_embeddings = self.model.extract_features(batch_tensor)
+                batch_embeddings = self.model(batch_tensor)
                 embeddings.append(batch_embeddings.cpu().numpy())
         
         if embeddings:

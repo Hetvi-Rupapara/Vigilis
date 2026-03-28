@@ -2,8 +2,9 @@
 Recognition API Routes
 Endpoints for face recognition operations.
 """
-from fastapi import APIRouter, Depends, HTTPException, UploadFile, File, Query
+from fastapi import APIRouter, Depends, HTTPException, UploadFile, File, Query, Request
 from sqlalchemy.orm import Session
+from sqlalchemy import func
 from typing import List, Optional
 import numpy as np
 from datetime import datetime, timedelta
@@ -169,13 +170,13 @@ async def get_statistics(db: Session = Depends(get_db)):
     top_suspects = db.query(
         Detection.suspect_id,
         WatchlistEntry.name,
-        db.func.count(Detection.id).label('count')
+        func.count(Detection.id).label('count')
     ).join(
         WatchlistEntry, Detection.suspect_id == WatchlistEntry.id
     ).group_by(
         Detection.suspect_id, WatchlistEntry.name
     ).order_by(
-        db.func.count(Detection.id).desc()
+        func.count(Detection.id).desc()
     ).limit(5).all()
     
     return {
@@ -194,7 +195,7 @@ async def get_statistics(db: Session = Depends(get_db)):
 @router.post("/recognize")
 async def recognize_face(
     file: UploadFile = File(...),
-    request = None
+    request: Request = None
 ):
     """
     Recognize face from uploaded image.
@@ -231,12 +232,26 @@ async def recognize_face(
             # Search watchlist
             match = recognition_service._search_watchlist(embedding)
             
-            results.append({
-                'bbox': face_data['bbox'],
-                'detection_confidence': float(face_data['confidence']),
+            bbox = [int(v) for v in face_data['bbox']]
+            conf = float(face_data['confidence'])
+
+            result = {
+                'bbox': bbox,
+                'detection_confidence': conf,
+                'match': match
+            }
+            results.append(result)
+
+            # Save detection to DB
+            recognition_service._save_detection({
+                'video_source': file.filename or 'upload',
+                'frame_number': 0,
+                'timestamp': 0.0,
+                'bbox': bbox,
+                'detection_confidence': conf,
                 'match': match
             })
-        
+
         return {
             'num_faces': len(faces),
             'matches': results

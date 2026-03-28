@@ -2,12 +2,16 @@
 Watchlist API Routes
 Endpoints for managing watchlist entries.
 """
-from fastapi import APIRouter, Depends, HTTPException, UploadFile, File, Query
+from fastapi import APIRouter, Depends, HTTPException, UploadFile, File, Query, Form, Request
 from sqlalchemy.orm import Session
 from typing import List, Optional
 from datetime import datetime
 import shutil
+import numpy as np
+import cv2
 from pathlib import Path
+from PIL import Image
+import io
 
 from backend.database.db import get_db
 from backend.database.models import WatchlistEntry
@@ -180,6 +184,87 @@ async def delete_watchlist_entry(
     db.commit()
     
     return {"message": message}
+
+
+@router.post("/add-with-photo")
+async def add_watchlist_with_photo(
+    request: Request,
+    name: str = Form(...),
+    alias: str = Form(""),
+    description: str = Form(""),
+    risk_level: str = Form("medium"),
+    photo: UploadFile = File(...),
+    db: Session = Depends(get_db)
+):
+    """Create watchlist entry with photo and immediately add to FAISS index."""
+    # Check duplicate
+    existing = db.query(WatchlistEntry).filter(WatchlistEntry.name == name).first()
+    if existing:
+        raise HTTPException(status_code=400, detail=f"Entry '{name}' already exists")
+
+    # Read and decode photo
+    contents = await photo.read()
+    nparr = np.frombuffer(contents, np.uint8)
+    image_cv = cv2.imdecode(nparr, cv2.IMREAD_COLOR)
+    if image_cv is None:
+        raise HTTPException(status_code=400, detail="Invalid image file")
+
+    # Save photo
+    upload_dir = Path("data/processed/watchlist/images")
+    upload_dir.mkdir(parents=True, exist_ok=True)
+    safe_name = name.replace(" ", "_")
+    file_ext = (photo.filename or "jpg").rsplit(".", 1)[-1]
+    file_path = upload_dir / f"{safe_name}.{file_ext}"
+    with open(file_path, "wb") as f:
+        f.write(contents)
+
+    # Create DB entry
+    db_entry = WatchlistEntry(
+        name=name, alias=alias or None, description=description or None,
+        risk_level=risk_level, image_path=str(file_path)
+    )
+    db.add(db_entry)
+    db.commit()
+    db.refresh(db_entry)
+
+    # Generate embedding and add to FAISS
+    try:
+        recognition_service = request.app.state.recognition_service
+
+        # Detect face in uploaded photo
+        faces = recognition_service.face_extractor.extract_faces_from_image(image_cv)
+        if not faces:
+            # No face detected — clean up DB entry and reject
+            db.delete(db_entry)
+            db.commit()
+            import os; os.remove(file_path) if file_path.exists() else None
+            raise HTTPException(
+                status_code=400,
+                detail="No face detected in the uploaded photo. Please upload a clear, front-facing photo."
+            )
+
+        face_img = faces[0]['face']  # best (highest confidence) face crop
+        embedding = recognition_service.embedding_generator.generate_embedding(face_img)
+        recognition_service.faiss_index.add_embeddings(
+            embedding.reshape(1, -1).astype(np.float32),
+            [{'name': name, 'id': db_entry.id, 'image_path': str(file_path)}],
+            normalize=True
+        )
+        index_path = Path(recognition_service.config['data']['processed']['watchlist']) / "faiss_index.bin"
+        recognition_service.faiss_index.save_index(str(index_path))
+        indexed = True
+    except HTTPException:
+        raise
+    except Exception as e:
+        indexed = False
+
+    return {
+        "id": db_entry.id, "name": db_entry.name, "alias": db_entry.alias,
+        "description": db_entry.description, "risk_level": db_entry.risk_level,
+        "is_active": db_entry.is_active, "created_at": db_entry.created_at,
+        "updated_at": db_entry.updated_at, "image_path": db_entry.image_path,
+        "indexed": indexed
+    }
 
 
 @router.post("/{entry_id}/upload-image")
